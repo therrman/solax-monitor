@@ -10,7 +10,7 @@ SLAVE = 1
 
 # Mapa registrů: X1.X3-HAC.EV.Charger.Modbus.TCP.RTU.V1.0.0-EN.pdf. Registry, které PDF
 # nepopisuje (SN 0x600, zdroj dat 0x60C, min. proud 0x63F, adresa 0x640, paralel 0x642-0x66F,
-# input 0x37-0x42 a 0x64-0x78, bity FaultCode), jsou z homeassistant-solax-modbus
+# input 0x37-0x42 (vlastní hodnoty dané nabíječky, ne secondary) a 0x64-0x78, bity FaultCode), jsou z homeassistant-solax-modbus
 # (plugin_solax_ev_charger.py, GEN2). Skript je jen pro čtení.
 
 def s16(v): return v - 65536 if v > 32767 else v
@@ -116,7 +116,10 @@ def read_charger(ip):
     print("\n=== NABÍJENÍ ===")
     for i, ph in enumerate(('L1', 'L2', 'L3')):
         print(f"{ph}: {ir[i]/100:6.2f} V  {s16(ir[4+i])/100:5.2f} A  {s16(ir[8+i]):5d} W  {ir[0x0C+i]/100:.2f} Hz")
-    print(f"Výkon celkem:     {s16(ir[0x0B])} W")
+    # Na primary je 0x0B i výkon po fázích (0x08-0x0A) SOUČET obou nabíječek v paralelu
+    # (ověřeno za provozu obou: 7164 + 7644 W = 14805 W), proudy jsou vlastní. Vlastní výkon je 0x40.
+    print(f"Výkon celkem:     {s16(ir[0x0B])} W   (na primary součet paralelu)")
+    print(f"Vlastní výkon:    {s16(ir[0x40])} W")
     print(f"Tato relace:      {ir[0x0F]/10:.1f} kWh, {u32_le(ir[0x2B], ir[0x2C]) // 60} min")
     st = ir[0x31:0x37]
     if any(st):
@@ -145,8 +148,6 @@ def read_charger(ip):
     if H(0x642) & 0xFF == 1:
         print(f"Poměr výkonu:     {H(0x66D) >> 8}:{H(0x66D) & 0xFF}   (primary:secondary)")
     print(f"Chyby paralelu:   0x{u32_le(H(0x66A), H(0x66B)):08X}")
-    print(f"Secondary:        {RUN_MODES.get(ir[0x39], ir[0x39])}, "
-          f"{s16(ir[0x3A])/100:.2f}/{s16(ir[0x3B])/100:.2f}/{s16(ir[0x3C])/100:.2f} A, {s16(ir[0x40])} W")
 
 for ip in IPS:
     read_charger(ip)

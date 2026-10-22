@@ -66,14 +66,24 @@ private fun StatusCard(c: ChargerState, d: HacData) {
         s.isCharging -> SolaxColors.Charge
         else -> SolaxColors.Muted
     }
+    // Na primary je výkon celkem i po fázích součet obou nabíječek, vlastní výkon je v ownPowerW
+    val primary = d.parallel.isPrimary
+    val ownW = if (primary) ch.ownPowerW else ch.totalW
     SectionCard(title(c, d), badge = { Badge(s.runModeText.uppercase(), color) }) {
         if (c.error != null) {
             Text("Poslední čtení selhalo (${c.error}), zobrazena starší data.", fontSize = 12.sp, color = SolaxColors.Warn)
             Spacer(Modifier.height(6.dp))
         }
-        BigValue("${ch.totalW}", "W", color, caption = "výkon nabíjení")
+        BigValue("$ownW", "W", color, caption = "výkon této nabíječky")
+        if (primary) {
+            Text(
+                "Výkon paralelu (obě nabíječky): ${ch.totalW} W",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(10.dp))
-        PhaseHeader("Fáze", "Napětí", "Proud", "Výkon")
+        PhaseHeader("Fáze", "Napětí", "Proud", if (primary) "Výkon (paralel)" else "Výkon")
         ch.phases.forEach { p ->
             PhaseRow(p.label, "%.1f V".format(p.voltageV), "%.2f A".format(p.currentA), "${p.powerW} W")
         }
@@ -135,16 +145,9 @@ private fun ParallelCard(d: HacData) {
     SectionCard("Paralelní provoz", badge = { Badge(p.roleText.uppercase(), SolaxColors.Export) }) {
         ValueRow("Role (0x642)", "%s (0x%04X)".format(p.roleText, p.raw))
         ValueRow("Počet secondary", "${p.secondaryCount}")
-        // PowerAllocationRate dává smysl jen na primary, na secondary je 0x66D bezvýznamné
-        if (p.isPrimary) {
-            ValueRow("Poměr výkonu (primary:secondary)", p.ratioText)
-            ValueRow("Secondary", p.secondaryRunModeText)
-            ValueRow(
-                "Secondary proud",
-                p.secondaryCurrentsA.joinToString(" / ") { "%.2f".format(it) } + " A",
-            )
-            ValueRow("Secondary výkon", "${p.secondaryPowerW} W")
-        }
+        // PowerAllocationRate dává smysl jen na primary, na secondary je 0x66D bezvýznamné.
+        // Stav a výkon secondary je na kartě jeho vlastní nabíječky, registry 0x39-0x40 jsou vždy vlastní.
+        if (p.isPrimary) ValueRow("Poměr výkonu (primary:secondary)", p.ratioText)
         ValueRow("Chyby paralelu", "0x%08X".format(p.errors))
     }
 }

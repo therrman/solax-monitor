@@ -286,7 +286,8 @@ private fun printHac(host: String) {
     println("PWM:        %.1f %%".format(s.pwmPercent))
     println("Fáze:       ${s.phaseText}")
     ch.phases.forEach { println("${it.label}: %6.2f V  %5.2f A  %5d W  %.2f Hz".format(it.voltageV, it.currentA, it.powerW, it.frequencyHz)) }
-    println("Výkon celkem:     ${ch.totalW} W")
+    println("Výkon celkem:     ${ch.totalW} W   (na primary součet paralelu)")
+    println("Vlastní výkon:    ${ch.ownPowerW} W")
     println("Tato relace:      %.1f kWh, ${ch.sessionMinutes} min".format(ch.sessionKwh))
     println("Nabito celkem:    %.1f kWh".format(ch.totalKwh))
     println("Výkon:      L1 %+d W   L2 %+d W   L3 %+d W   celkem %+d W".format(d.grid.phasesW[0], d.grid.phasesW[1], d.grid.phasesW[2], d.grid.totalW))

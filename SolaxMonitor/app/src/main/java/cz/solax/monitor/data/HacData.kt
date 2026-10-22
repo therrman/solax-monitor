@@ -51,7 +51,13 @@ data class HacPhase(val label: String, val voltageV: Double, val currentA: Doubl
 
 data class HacCharging(
     val phases: List<HacPhase>,
+    /**
+     * Input 0x0B a výkon po fázích (0x08-0x0A) jsou na primary SOUČET obou nabíječek v paralelu
+     * (ověřeno: 7164 + 7644 W = 14805 W), na secondary jen vlastní výkon. Proudy jsou vždy vlastní.
+     */
     val totalW: Int,
+    /** Vlastní výkon nabíječky, input 0x40. Na primary se liší od [totalW]. */
+    val ownPowerW: Int,
     val sessionKwh: Double,
     val sessionMinutes: Long,
     /** null = relace nezačala (registr začátku je nulový). */
@@ -93,13 +99,9 @@ data class HacParallel(
     val secondaryCount: Int,
     val ratio: Int,
     val errors: Long,
-    val secondaryRunMode: Int,
-    val secondaryCurrentsA: List<Double>,
-    val secondaryPowerW: Int,
 ) {
     val role: Int get() = lo(raw)
     val roleText: String get() = HAC_PARALLEL_ROLE[role] ?: "?"
     val isPrimary: Boolean get() = role == 1
     val ratioText: String get() = "${hi(ratio)}:${lo(ratio)}"
-    val secondaryRunModeText: String get() = HAC_RUN_MODES[secondaryRunMode] ?: "$secondaryRunMode"
 }

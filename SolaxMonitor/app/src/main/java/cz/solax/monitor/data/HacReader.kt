@@ -65,6 +65,7 @@ class HacReader(
                 )
             },
             totalW = s16(ir[0x0B]),
+            ownPowerW = s16(ir[0x40]),
             sessionKwh = ir[0x0F] / 10.0,
             sessionMinutes = u32le(ir[0x2B], ir[0x2C]) / 60,
             sessionStart = if (start.any { it != 0 }) {
@@ -101,9 +102,6 @@ class HacReader(
             secondaryCount = h(0x66C),
             ratio = h(0x66D),
             errors = u32le(h(0x66A), h(0x66B)),
-            secondaryRunMode = ir[0x39],
-            secondaryCurrentsA = listOf(s16(ir[0x3A]) / 100.0, s16(ir[0x3B]) / 100.0, s16(ir[0x3C]) / 100.0),
-            secondaryPowerW = s16(ir[0x40]),
         )
 
         return HacData(device, status, charging, grid, settings, parallel)
