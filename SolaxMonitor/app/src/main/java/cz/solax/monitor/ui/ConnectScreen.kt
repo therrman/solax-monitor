@@ -47,6 +47,10 @@ fun ConnectScreen(
     onConnectFound: (Endpoint) -> Unit,
     onScan: () -> Unit,
     onSlaveChange: (Int) -> Unit,
+    onShowChargers: () -> Unit,
+    onScanChargers: () -> Unit,
+    onAddFound: () -> Unit,
+    onDismissFound: () -> Unit,
 ) {
     Column(
         Modifier
@@ -186,6 +190,39 @@ fun ConnectScreen(
                     Text(" Najít měnič")
                 }
             }
+        }
+
+        // Nabíječky jdou zobrazit i bez měniče, mají vlastní Modbus TCP
+        SectionCard("Nabíječky X3-HAC") {
+            Text(
+                if (state.chargers.isEmpty()) {
+                    "Žádná uložená nabíječka."
+                } else {
+                    "Uložené: " + state.chargers.joinToString(", ") { it.name }
+                },
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.hacScanMessage?.let {
+                Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.chargers.isNotEmpty()) {
+                    Button(onClick = onShowChargers, modifier = Modifier.weight(1f)) { Text("Zobrazit") }
+                }
+                OutlinedButton(
+                    onClick = onScanChargers,
+                    enabled = state.hacScanProgress == null,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(state.hacScanProgress?.let { "Hledám… $it %" } ?: "Najít nabíječky")
+                }
+            }
+        }
+
+        if (state.hacFound.isNotEmpty()) {
+            FoundChargersCard(state.hacFound, onAdd = onAddFound, onDismiss = onDismissFound)
         }
 
         SectionCard("Pokročilé") {

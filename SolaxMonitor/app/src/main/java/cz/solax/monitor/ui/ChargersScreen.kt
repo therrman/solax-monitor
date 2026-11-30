@@ -2,6 +2,8 @@ package cz.solax.monitor.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -10,12 +12,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.solax.monitor.ChargerState
 import cz.solax.monitor.data.HacData
+import cz.solax.monitor.net.FoundCharger
 
 /** Záložka s nabíječkami X3-HAC. Jen zobrazuje, do nabíječek se nezapisuje. */
 @Composable
@@ -34,21 +38,39 @@ fun ChargersScreen(chargers: List<ChargerState>, refreshing: Boolean, modifier: 
                 item { GridFromInverterCard(d) }
                 item { ChargerSettingsCard(d) }
                 if (d.parallel.role != 0) item { ParallelCard(d) }
-                item { ChargerDeviceCard(d) }
+                item { ChargerDeviceCard(c, d) }
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
 
+/** Nabíječky nalezené skenem. Do seznamu se přidají až po potvrzení. */
+@Composable
+fun FoundChargersCard(
+    found: List<FoundCharger>,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SectionCard(if (found.size == 1) "Nalezena nabíječka" else "Nalezené nabíječky", modifier = modifier) {
+        found.forEach { f -> ValueRow(f.serial, f.ip) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Teď ne") }
+            TextButton(onClick = onAdd) { Text("Přidat") }
+        }
+    }
+}
+
 private fun title(c: ChargerState, d: HacData?): String {
     val role = d?.parallel?.roleText?.takeIf { d.parallel.role != 0 }
-    return "Nabíječka ${c.host}" + (role?.let { " · $it" } ?: "")
+    return "Nabíječka ${c.name}" + (role?.let { " · $it" } ?: "")
 }
 
 @Composable
 private fun NoDataCard(c: ChargerState, refreshing: Boolean) {
     SectionCard(title(c, null)) {
+        if (c.serial != null) ValueRow("Adresa", c.host)
         Text(
             if (c.error != null) "Čtení selhalo: ${c.error}" else if (refreshing) "Načítám… (první čtení trvá několik sekund)" else "Zatím žádná data.",
             fontSize = 13.sp,
@@ -153,10 +175,11 @@ private fun ParallelCard(d: HacData) {
 }
 
 @Composable
-private fun ChargerDeviceCard(d: HacData) {
+private fun ChargerDeviceCard(c: ChargerState, d: HacData) {
     val v = d.device
     SectionCard("Zařízení") {
         v.serial?.let { ValueRow("Sériové číslo", it) }
+        ValueRow("Adresa", c.host)
         v.wifiModule?.let { ValueRow("Wi-Fi modul", it) }
         ValueRow("Model", "${v.powerRatingText}, ${if (v.threePhase) "třífázová" else "jednofázová"}, scéna ${v.sceneText}")
         ValueRow("Firmware", "%.2f".format(v.firmware))

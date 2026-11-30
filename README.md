@@ -24,13 +24,15 @@ a ukládá se do flash paměti měniče — do téhle aplikace záměrně nepat�
 
 ## Co umí
 
-- **Automatické připojení** — zkusí výchozí `192.168.10.10` (Wi-Fi dongle v režimu AP),
-  pak naposledy použité adresy, a když nic neodpoví, oskenuje podsíť `/24` na portu 502.
+- **Automatické připojení** — zkusí naposledy použité adresy, pak výchozí `192.168.10.10`
+  (Wi-Fi dongle v režimu AP), a když nic neodpoví, oskenuje podsíť `/24` na portu 502.
 - **Dashboard** — chyby a alarmy, tok energie, PV1/PV2 zvlášť, baterie, BMS detail,
   síť po jednotlivých fázích, elektroměr, denní i celkové energie, nastavení, časová okna.
 - **Nabíječky X3-HAC-22P** — záložka *Nabíječky*: stav, výkon po fázích, relace, nastavení a paralelní
-  provoz primary/secondary. Čte přímo z nabíječek (port 502, výchozí `192.168.0.137` a `.142`, adresy
-  se mění v Nastavení). Protokol chce ≥ 1 s mezi dotazy, takže jedno čtení trvá ~3 s. Jen čtení.
+  provoz primary/secondary. Čte přímo z nabíječek (port 502). Po připojení k měniči je
+  aplikace v síti najde sama a nabídne k přidání, ručně jdou zadat v Nastavení. Pamatuje si je podle
+  sériového čísla, takže změnu IP adresy si dohledá. Bez nabíječek se záložka nezobrazuje, bez měniče
+  jdou nabíječky otevřít z úvodní obrazovky. Protokol chce ≥ 1 s mezi dotazy, takže jedno čtení trvá ~3 s. Jen čtení.
 - **Dekódování chyb** podle protokolu — tabulky 2-3 (měnič X3), 2-5 (manager) a 2-6 (BMS).
 - **Zdraví článků** — rozdíl napětí článků s barevným prahem: zdravé < 50 mV, varování > 150 mV.
 - **Obnova** 2/5/10/30 s nebo vlastní 1–30 s.

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.solax.monitor.data.Prefs
+import cz.solax.monitor.net.FoundCharger
 
 @Composable
 fun SettingsDialog(
@@ -36,8 +37,10 @@ fun SettingsDialog(
     hacHosts: List<String>,
     hacScanProgress: Int?,
     hacScanMessage: String?,
+    hacFound: List<FoundCharger>,
     onHacHosts: (String) -> Unit,
     onScanChargers: () -> Unit,
+    onAddFound: () -> Unit,
     onRefreshSeconds: (Int) -> Unit,
     onAutoRefresh: (Boolean) -> Unit,
     onDisconnect: () -> Unit,
@@ -103,6 +106,7 @@ fun SettingsDialog(
                     value = hac,
                     onValueChange = { hac = it },
                     label = { Text("Nabíječky X3-HAC (IP, oddělené čárkou)") },
+                    supportingText = { Text("Prázdné pole = žádné nabíječky, záložka se skryje.") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -112,16 +116,29 @@ fun SettingsDialog(
                 hacScanMessage?.let {
                     Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (hacFound.isNotEmpty()) {
+                    Text(
+                        "Nalezeno: " + hacFound.joinToString(", ") { "${it.serial} (${it.ip})" },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    // Nejdřív se uloží rozepsané pole, ať ho přidání nepřepíše starým seznamem
+                    TextButton(onClick = { onHacHosts(hac); onAddFound() }) { Text("Přidat nalezené") }
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     buildString {
-                        append("Připojeno k ${connectedEndpoint ?: "?"}, slave id $slaveId.")
+                        if (connectedEndpoint != null) {
+                            append("Připojeno k $connectedEndpoint, slave id $slaveId.")
+                        } else {
+                            append("Měnič není připojený, zobrazují se jen nabíječky.")
+                        }
                     },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Aplikace do měniče pouze čte, nic nezapisuje.",
+                    "Aplikace do měniče ani nabíječek nic nezapisuje, pouze čte.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

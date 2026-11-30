@@ -40,14 +40,19 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { it[KEY_REFRESH] = seconds.coerceIn(MIN_REFRESH, MAX_REFRESH) }
     }
 
-    /** Adresy nabíječek X3-HAC (port 502, unit id ignorují). */
-    suspend fun hacHosts(): List<String> =
-        context.dataStore.data.first()[KEY_HAC]
-            ?.split('\n')?.map { it.trim() }?.filter { it.isNotEmpty() }
-            ?: DEFAULT_HAC_HOSTS
+    /**
+     * Uložené nabíječky X3-HAC, řádek "adresa|sériové číslo". Výchozí stav je prázdný seznam.
+     * Starší verze ukládaly jen adresy pod jiným klíčem, ty se převezmou bez sériového čísla.
+     */
+    suspend fun chargers(): List<Charger> {
+        val data = context.dataStore.data.first()
+        return (data[KEY_CHARGERS] ?: data[KEY_HAC_LEGACY] ?: "")
+            .split('\n')
+            .mapNotNull { Charger.parse(it) }
+    }
 
-    suspend fun setHacHosts(hosts: List<String>) {
-        context.dataStore.edit { it[KEY_HAC] = hosts.joinToString("\n") }
+    suspend fun setChargers(chargers: List<Charger>) {
+        context.dataStore.edit { it[KEY_CHARGERS] = chargers.joinToString("\n") { c -> c.storage } }
     }
 
     companion object {
@@ -61,12 +66,10 @@ class Prefs(private val context: Context) {
         const val HISTORY_SIZE = 5
         val PRESET_INTERVALS = listOf(2, 5, 10, 30)
 
-        /** Primary (…CH3N) a secondary (…CH3U) nabíječka v paralelu. */
-        val DEFAULT_HAC_HOSTS = listOf("192.168.0.137", "192.168.0.142")
-
         private val KEY_HISTORY = stringPreferencesKey("history")
         private val KEY_SLAVE = intPreferencesKey("slave")
         private val KEY_REFRESH = intPreferencesKey("refresh")
-        private val KEY_HAC = stringPreferencesKey("hac_hosts")
+        private val KEY_HAC_LEGACY = stringPreferencesKey("hac_hosts")
+        private val KEY_CHARGERS = stringPreferencesKey("chargers")
     }
 }

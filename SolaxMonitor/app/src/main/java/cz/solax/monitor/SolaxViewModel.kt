@@ -3,6 +3,7 @@ package cz.solax.monitor
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import cz.solax.monitor.data.Charger
 import cz.solax.monitor.data.Endpoint
 import cz.solax.monitor.data.HacData
 import cz.solax.monitor.data.HacReader
@@ -10,6 +11,7 @@ import cz.solax.monitor.data.Prefs
 import cz.solax.monitor.data.SolaxData
 import cz.solax.monitor.data.SolaxReader
 import cz.solax.monitor.modbus.ModbusTcpClient
+import cz.solax.monitor.net.FoundCharger
 import cz.solax.monitor.net.FoundInverter
 import cz.solax.monitor.net.NetworkScanner
 import cz.solax.monitor.net.WifiNetwork
@@ -34,9 +36,16 @@ enum class Tab { INVERTER, CHARGERS }
 /** Poslední známý stav jedné nabíječky. [data] zůstává i po chybě čtení, ať obrazovka neblikne prázdná. */
 data class ChargerState(
     val host: String,
+    /** Sériové číslo, null dokud se ručně zadaná adresa poprvé nepřečte. */
+    val serial: String? = null,
     val data: HacData? = null,
     val error: String? = null,
-)
+    /** Počet čtení, která selhala po sobě. Po [SolaxViewModel.RELOCATE_AFTER] se nabíječka hledá v síti. */
+    val failures: Int = 0,
+) {
+    /** Název do titulku karty: sériové číslo, a když ho ještě neznáme, adresa. */
+    val name: String get() = serial ?: host
+}
 
 data class UiState(
     val screen: Screen = Screen.CONNECT,
@@ -56,8 +65,10 @@ data class UiState(
     val refreshing: Boolean = false,
     val showSettings: Boolean = false,
     val tab: Tab = Tab.INVERTER,
-    val hacHosts: List<String> = Prefs.DEFAULT_HAC_HOSTS,
-    val chargers: List<ChargerState> = Prefs.DEFAULT_HAC_HOSTS.map { ChargerState(it) },
+    /** Uložené nabíječky. Prázdný seznam = záložka Nabíječky se nezobrazuje. */
+    val chargers: List<ChargerState> = emptyList(),
+    /** Nabíječky nalezené skenem, které ještě nejsou v seznamu a čekají na potvrzení. */
+    val hacFound: List<FoundCharger> = emptyList(),
     val chargersRefreshing: Boolean = false,
     /** Průběh hledání nabíječek v %, null = neběží. */
     val hacScanProgress: Int? = null,
@@ -76,6 +87,8 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
     private var connectJob: Job? = null
     private var chargerJob: Job? = null
     private var paused = false
+    private var autoScanned = false
+    private var lastRelocateMs = 0L
 
     init {
         viewModelScope.launch {
@@ -84,8 +97,7 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
                     history = prefs.history(),
                     slaveId = prefs.slaveId(),
                     refreshSeconds = prefs.refreshSeconds(),
-                    hacHosts = prefs.hacHosts(),
-                    chargers = prefs.hacHosts().map { host -> ChargerState(host) },
+                    chargers = prefs.chargers().map { c -> ChargerState(c.host, c.serial) },
                 )
             }
             autoConnect()
@@ -95,13 +107,14 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ připojení
 
     /**
-     * Zkusí výchozí adresu donglu, pak naposledy použité, a když nic neodpoví,
-     * spustí sken podsítě.
+     * Zkusí naposledy použité adresy (od nejnovější), pak výchozí adresu donglu, a když
+     * nic neodpoví, spustí sken podsítě. Výchozí adresa je až na konci, protože kdo se už
+     * jednou připojil jinam, čekal by při každém startu zbytečně na její timeout.
      */
     fun autoConnect() {
         connectJob?.cancel()
         connectJob = viewModelScope.launch {
-            val candidates = (listOf(Endpoint(Prefs.DEFAULT_IP)) + _state.value.history).distinct()
+            val candidates = (_state.value.history + Endpoint(Prefs.DEFAULT_IP)).distinct()
             for (endpoint in candidates) {
                 _state.update {
                     it.copy(busyMessage = "Zkouším ${endpoint.display}…", error = null, found = emptyList())
@@ -172,6 +185,11 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         startRefreshLoop()
+        // Kdo ještě žádnou nabíječku nemá, tomu je jednou za běh aplikace zkusíme najít samy
+        if (_state.value.chargers.isEmpty() && !autoScanned) {
+            autoScanned = true
+            scanChargers(quiet = true)
+        }
         return true
     }
 
@@ -260,48 +278,109 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Obě nabíječky se čtou současně, každá po vlastním spojení. Jen čtení. */
+    /** Nabíječky se čtou současně, každá po vlastním spojení. Jen čtení. */
     private suspend fun refreshChargers() {
         if (_state.value.chargersRefreshing) return
-        val hosts = _state.value.hacHosts
+        val hosts = _state.value.chargers.map { it.host }
+        if (hosts.isEmpty()) return
         val factory = WifiNetwork.socketFactory(getApplication())
         _state.update { it.copy(chargersRefreshing = true) }
-        val results = withContext(Dispatchers.IO) {
-            hosts.map { host ->
-                async {
-                    runCatching {
-                        ModbusTcpClient(host, 502, 1, TIMEOUT_MS, factory).use { c ->
-                            c.connect()
-                            HacReader(c).read()
+        try {
+            val results = withContext(Dispatchers.IO) {
+                hosts.map { host ->
+                    async {
+                        host to runCatching {
+                            ModbusTcpClient(host, 502, 1, TIMEOUT_MS, factory).use { c ->
+                                c.connect()
+                                HacReader(c).read()
+                            }
                         }
                     }
-                }
-            }.awaitAll()
-        }
-        _state.update { st ->
-            st.copy(
-                chargersRefreshing = false,
-                chargers = hosts.mapIndexed { i, host ->
-                    val old = st.chargers.firstOrNull { it.host == host }
-                    results[i].fold(
-                        onSuccess = { ChargerState(host, it, null) },
+                }.awaitAll().toMap()
+            }
+            // Seznam se mezitím mohl změnit (nastavení, sken), proto se vychází z aktuálního stavu
+            applyChargers(
+                _state.value.chargers.map { c ->
+                    val result = results[c.host] ?: return@map c
+                    result.fold(
+                        onSuccess = { c.copy(serial = it.device.serial ?: c.serial, data = it, error = null, failures = 0) },
                         onFailure = { e ->
-                            ChargerState(host, old?.data, "${e.message ?: e.javaClass.simpleName}")
+                            c.copy(error = e.message ?: e.javaClass.simpleName, failures = c.failures + 1)
                         },
                     )
                 },
             )
+            relocateLost()
+        } finally {
+            // I při zrušení (přepnutí záložky uprostřed čtení), jinak by další čtení už nikdy nezačalo
+            _state.update { it.copy(chargersRefreshing = false) }
         }
     }
 
-    /** Oskenuje podsíť a nalezené nabíječky uloží jako seznam adres. Nic nenajde = seznam zůstane. */
-    fun scanChargers() {
+    /**
+     * Nabíječka, která přestala odpovídat, mohla od DHCP dostat jinou adresu. Po několika
+     * neúspěšných čteních se proto podle sériového čísla hledá v síti, nejvýš jednou za
+     * [RELOCATE_GAP_MS].
+     */
+    private suspend fun relocateLost() {
+        if (_state.value.chargers.none { it.serial != null && it.failures >= RELOCATE_AFTER }) return
+        val now = System.currentTimeMillis()
+        if (now - lastRelocateMs < RELOCATE_GAP_MS) return
+        lastRelocateMs = now
+        val context = getApplication<Application>()
+        val subnet = WifiNetwork.subnet(context) ?: return
+        // Sken se zeptá i nabíječek, které jsme právě dočetli, a ty chtějí 1 s mezi dotazy
+        delay(HacReader.MIN_REQUEST_GAP_MS)
+        mergeFound(NetworkScanner(WifiNetwork.socketFactory(context)).scanChargers(subnet))
+    }
+
+    /**
+     * Promítne výsledek skenu do uložených nabíječek: známé sériové číslo na jiné adrese
+     * = adresa se opraví, známá adresa bez sériového čísla ho dostane.
+     * Vrátí nabíječky, které v seznamu ještě nejsou.
+     */
+    private fun mergeFound(found: List<FoundCharger>): List<FoundCharger> {
+        val bySerial = found.associateBy { it.serial }
+        val byIp = found.associateBy { it.ip }
+        val merged = _state.value.chargers.map { c ->
+            val moved = c.serial?.let { bySerial[it] }
+            when {
+                moved != null && moved.ip != c.host -> c.copy(host = moved.ip, error = null, failures = 0)
+                c.serial == null && byIp[c.host] != null -> c.copy(serial = byIp.getValue(c.host).serial)
+                else -> c
+            }
+        }
+        applyChargers(merged)
+        return found.filter { f -> merged.none { it.serial == f.serial || it.host == f.ip } }
+    }
+
+    /** Nastaví seznam nabíječek a uloží ho, když se změnila adresa nebo sériové číslo. */
+    private fun applyChargers(list: List<ChargerState>) {
+        val clean = list.distinctBy { it.host }
+        val before = _state.value.chargers.map { Charger(it.host, it.serial) }
+        val after = clean.map { Charger(it.host, it.serial) }
+        _state.update { it.copy(chargers = clean) }
+        if (before != after) viewModelScope.launch { prefs.setChargers(after) }
+
+        // Poslední nabíječka zmizela a díváme se na její záložku: není už co zobrazit
+        val s = _state.value
+        if (clean.isEmpty() && s.screen == Screen.DASHBOARD && s.tab == Tab.CHARGERS) {
+            if (s.connected != null) selectTab(Tab.INVERTER) else disconnect()
+        }
+    }
+
+    /**
+     * Oskenuje podsíť. Známým nabíječkám jen opraví adresu, nové nabídne k potvrzení v
+     * [UiState.hacFound] - do seznamu se samy nepřidají. [quiet] = automatický sken po
+     * připojení, který nehlásí, že nic nenašel.
+     */
+    fun scanChargers(quiet: Boolean = false) {
         if (_state.value.hacScanProgress != null) return
         viewModelScope.launch {
             val context = getApplication<Application>()
             val subnet = WifiNetwork.subnet(context)
             if (subnet == null) {
-                _state.update { it.copy(hacScanMessage = "Telefon není připojený k Wi-Fi.") }
+                if (!quiet) _state.update { it.copy(hacScanMessage = "Telefon není připojený k Wi-Fi.") }
                 return@launch
             }
             _state.update { it.copy(hacScanProgress = 0, hacScanMessage = null) }
@@ -310,28 +389,60 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { it.copy(hacScanProgress = done * 100 / total) }
                 }
             }.getOrElse { emptyList() }
+            val fresh = mergeFound(found)
             _state.update {
                 it.copy(
                     hacScanProgress = null,
-                    hacScanMessage = if (found.isEmpty()) {
-                        "V síti $subnet.0/24 nebyla nalezena žádná nabíječka."
-                    } else {
-                        "Nalezeno: " + found.joinToString(", ") { f -> "${f.ip} (${f.serial})" }
+                    hacFound = fresh,
+                    hacScanMessage = when {
+                        fresh.isNotEmpty() || quiet -> null
+                        found.isEmpty() -> "V síti $subnet.0/24 nebyla nalezena žádná nabíječka."
+                        else -> "Žádná nová nabíječka, všechny nalezené už v seznamu jsou."
                     },
                 )
             }
-            if (found.isNotEmpty()) setHacHosts(found.joinToString(",") { it.ip })
         }
     }
 
+    /** Potvrzení nalezených nabíječek: přidají se do seznamu. */
+    fun addFoundChargers() {
+        val s = _state.value
+        if (s.hacFound.isEmpty()) return
+        _state.update { it.copy(hacFound = emptyList(), hacScanMessage = null) }
+        applyChargers(s.chargers + s.hacFound.map { ChargerState(it.ip, it.serial) })
+        restartChargerLoopIfVisible()
+    }
+
+    fun dismissFoundChargers() = _state.update { it.copy(hacFound = emptyList()) }
+
+    /** Ruční seznam adres z nastavení. Prázdný text seznam vymaže. */
     fun setHacHosts(text: String) {
         val hosts = text.split(',', ';', '\n', ' ').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        if (hosts.isEmpty()) return
-        _state.update { st ->
-            st.copy(hacHosts = hosts, chargers = hosts.map { h -> st.chargers.firstOrNull { it.host == h } ?: ChargerState(h) })
+        val current = _state.value.chargers
+        if (hosts == current.map { it.host }) return
+        applyChargers(hosts.map { h -> current.firstOrNull { it.host == h } ?: ChargerState(h) })
+        restartChargerLoopIfVisible()
+    }
+
+    private fun restartChargerLoopIfVisible() {
+        val s = _state.value
+        if (s.screen == Screen.DASHBOARD && s.tab == Tab.CHARGERS) startChargerLoop()
+    }
+
+    /** Dashboard jen s nabíječkami, bez připojeného měniče. */
+    fun showChargers() {
+        if (_state.value.chargers.isEmpty()) return
+        connectJob?.cancel()
+        _state.update {
+            it.copy(
+                screen = Screen.DASHBOARD,
+                tab = Tab.CHARGERS,
+                busyMessage = null,
+                scanProgress = null,
+                error = null,
+            )
         }
-        viewModelScope.launch { prefs.setHacHosts(hosts) }
-        if (_state.value.tab == Tab.CHARGERS) startChargerLoop()
+        startChargerLoop()
     }
 
     private suspend fun refreshOnce() {
@@ -434,5 +545,7 @@ class SolaxViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TIMEOUT_MS = 5000
         private const val MIN_CHARGER_REFRESH_S = 5
+        const val RELOCATE_AFTER = 3
+        private const val RELOCATE_GAP_MS = 60_000L
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import cz.solax.monitor.ui.ChargersScreen
 import cz.solax.monitor.ui.ConnectScreen
 import cz.solax.monitor.ui.DashboardScreen
+import cz.solax.monitor.ui.FoundChargersCard
 import cz.solax.monitor.ui.SettingsDialog
 import cz.solax.monitor.ui.SolaxColors
 import cz.solax.monitor.ui.SolaxTheme
@@ -85,11 +86,13 @@ private fun App(vm: SolaxViewModel) {
             autoRefresh = state.autoRefresh,
             slaveId = state.slaveId,
             connectedEndpoint = state.connected?.display,
-            hacHosts = state.hacHosts,
+            hacHosts = state.chargers.map { it.host },
             hacScanProgress = state.hacScanProgress,
             hacScanMessage = state.hacScanMessage,
+            hacFound = state.hacFound,
             onHacHosts = vm::setHacHosts,
-            onScanChargers = vm::scanChargers,
+            onScanChargers = { vm.scanChargers() },
+            onAddFound = vm::addFoundChargers,
             onRefreshSeconds = vm::setRefreshSeconds,
             onAutoRefresh = vm::setAutoRefresh,
             onDisconnect = vm::disconnect,
@@ -107,6 +110,10 @@ private fun App(vm: SolaxViewModel) {
             onConnectFound = vm::connectTo,
             onScan = vm::scan,
             onSlaveChange = vm::setSlaveId,
+            onShowChargers = vm::showChargers,
+            onScanChargers = { vm.scanChargers() },
+            onAddFound = vm::addFoundChargers,
+            onDismissFound = vm::dismissFoundChargers,
         )
 
         Screen.DASHBOARD -> Scaffold(
@@ -120,8 +127,8 @@ private fun App(vm: SolaxViewModel) {
                             Text("Solax Monitor", fontSize = 18.sp)
                             Text(
                                 buildString {
-                                    append(state.connected?.display ?: "")
-                                    if (state.lastUpdateMs > 0) {
+                                    append(state.connected?.display ?: "jen nabíječky")
+                                    if (state.connected != null && state.lastUpdateMs > 0) {
                                         append(" · ")
                                         append(TIME_FORMAT.format(Date(state.lastUpdateMs)))
                                     }
@@ -151,19 +158,30 @@ private fun App(vm: SolaxViewModel) {
             },
         ) { padding ->
             Column(Modifier.padding(padding)) {
-                TabRow(
-                    selectedTabIndex = state.tab.ordinal,
-                    containerColor = MaterialTheme.colorScheme.background,
-                ) {
-                    TabItem(
-                        selected = state.tab == Tab.INVERTER,
-                        onClick = { vm.selectTab(Tab.INVERTER) },
-                        text = { Text("Měnič") },
-                    )
-                    TabItem(
-                        selected = state.tab == Tab.CHARGERS,
-                        onClick = { vm.selectTab(Tab.CHARGERS) },
-                        text = { Text("Nabíječky") },
+                // Záložky jen když je mezi čím přepínat: měnič je připojený a nějaká nabíječka uložená
+                if (state.connected != null && state.chargers.isNotEmpty()) {
+                    TabRow(
+                        selectedTabIndex = state.tab.ordinal,
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ) {
+                        TabItem(
+                            selected = state.tab == Tab.INVERTER,
+                            onClick = { vm.selectTab(Tab.INVERTER) },
+                            text = { Text("Měnič") },
+                        )
+                        TabItem(
+                            selected = state.tab == Tab.CHARGERS,
+                            onClick = { vm.selectTab(Tab.CHARGERS) },
+                            text = { Text("Nabíječky") },
+                        )
+                    }
+                }
+                if (state.hacFound.isNotEmpty()) {
+                    FoundChargersCard(
+                        found = state.hacFound,
+                        onAdd = vm::addFoundChargers,
+                        onDismiss = vm::dismissFoundChargers,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
                 if (state.error != null && state.tab == Tab.INVERTER) {

@@ -84,8 +84,8 @@
     <p class="step">Krok 1 z 12</p>
     <h2>1. Automatické hledání</h2>
     <p class="lead">Po startu se appka snaží připojit sama, bez jediného klepnutí.</p>
-    <ul><li>Nejdřív zkusí <b>192.168.10.10</b> — výchozí adresu Wi-Fi donglu v režimu AP.</li>
-<li>Pak projde adresy, na které ses připojoval naposledy.</li>
+    <ul><li>Nejdřív projde adresy, na které ses připojoval naposledy, od nejnovější.</li>
+<li>Pak zkusí <b>192.168.10.10</b> — výchozí adresu Wi-Fi donglu v režimu AP.</li>
 <li>Když nic neodpoví, oskenuje celou podsíť /24 na portu 502 a ukazuje průběh.</li>
 <li>Nalezené měniče nabídne v seznamu; když je jen jeden, připojí se rovnou.</li></ul>
   </div>
@@ -210,8 +210,9 @@
     <p class="lead">Ozubené kolo vpravo nahoře.</p>
     <ul><li><b>Automatická obnova</b> — vypínač, když chceš data zmrazit.</li>
 <li>Interval: přednastavené 2, 5, 10 a 30 sekund, nebo vlastní hodnota 1–30 s. Výchozí je 5 sekund.</li>
-<li><b>Nabíječky X3-HAC</b> — IP adresy oddělené čárkou. Výchozí jsou 192.168.0.137 a .142, počet je libovolný.</li>
-<li>Tlačítko <b>Najít nabíječky</b> oskenuje podsíť a adresy doplní samo. Ukládají se po zavření dialogu.</li>
+<li><b>Nabíječky X3-HAC</b> — IP adresy oddělené čárkou, počet je libovolný. Výchozí seznam je prázdný a záložka Nabíječky se pak nezobrazuje. Ukládají se po zavření dialogu.</li>
+<li>Tlačítko <b>Najít nabíječky</b> oskenuje podsíť a nalezené nabídne k přidání. Stejné hledání proběhne samo po prvním připojení k měniči. Nabíječka se pamatuje podle sériového čísla, po změně IP adresy si ji aplikace dohledá.</li>
+<li>Bez měniče jdou nabíječky najít a otevřít z úvodní obrazovky, karta <b>Nabíječky X3-HAC</b>.</li>
 <li>Ruční obnovu spustíš kdykoliv ikonou šipky vedle.</li></ul>
   </div>
 </section>
